@@ -726,8 +726,10 @@ class Experiment(abc.ABC):
   # ContextVars token when entering the context.
   _current_experiment_token: contextvars.Token[Experiment]
   _current_async_experiment_token: contextvars.Token[Experiment]
-  # Counts how many of each role were added to the experiment.
-  _added_roles: Counter[Type[ExperimentUnitRole]] = collections.Counter()
+
+  def __init__(self) -> None:
+    # Counts how many of each role were added to the experiment.
+    self._added_roles: Counter[Type[ExperimentUnitRole]] = collections.Counter()
 
   @property
   def experiment_id(self) -> int:

@@ -361,6 +361,25 @@ class ExperimentTest(unittest.TestCase):
       if 'No work units were added to this experiment' in log:
         self.fail('Unexpected warning about missing work units found.')
 
+  def test_added_roles_isolated_per_experiment_instance(self):
+    first_experiment = xm_mock.MockExperiment()
+    with first_experiment:
+      job = job_blocks.Job(
+          xm_mock.MockExecutable(), xm_mock.MockExecutor(), args={}
+      )
+      first_experiment.add(job)
+
+    second_experiment = xm_mock.MockExperiment()
+    with self.assertLogs(level='WARNING') as log_output:
+      with second_experiment:
+        pass
+    self.assertTrue(
+        any(
+            'No work units were added to this experiment' in log
+            for log in log_output.output
+        )
+    )
+
 
 class ContextvarsTest(unittest.TestCase):
 
