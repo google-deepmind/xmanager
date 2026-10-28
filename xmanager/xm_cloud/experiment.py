@@ -1,5 +1,6 @@
 """Implementation of an experiment running on the XManager on Cloud backend."""
 
+import asyncio
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent import futures
 import datetime
@@ -221,14 +222,123 @@ class XManagerCloudExperiment(xm.Experiment):
       *,
       settings: WorkUnitSettings | None = None,
       identity: str = '',
-  ):
-    """Adds a job to the experiment."""
-    return super().add(  # pyrefly: ignore[no-matching-overload]
+  ) -> 'asyncio.Future[XManagerCloudWorkUnit]':
+    """Adds a job to the experiment, creating a new work unit.
+
+    The work unit is launched asynchronously on the experiment's event loop.
+
+    In async code (`async with experiment:`), await the returned future to get
+    the launched work unit:
+
+      wu = await experiment.add(job)
+
+    In sync code (`with experiment:`), the returned future is bound to a
+    background event loop and cannot be awaited or resolved directly. Use
+    `add_and_wait()` instead to block until the work unit is launched.
+
+    URLs and tags can also be set at creation time, without needing the work
+    unit object, via `WorkUnitSettings(urls=..., tags=...)`.
+
+    Only work units are supported: auxiliary units and roles other than
+    `WorkUnitSettings` are not.
+
+    Args:
+      job: A Job or JobGroup to add.
+      args: Keyword arguments to be passed to the job. See `xm.Experiment.add`.
+      settings: The settings of the work unit (e.g. scheduling constraints,
+        priority, tags, notes and URLs). Defaults to `WorkUnitSettings()`.
+      identity: Optional unique work unit identifier within the experiment.
+
+    Returns:
+      An asyncio future, bound to the experiment's event loop, that resolves to
+      the work unit once it has been launched.
+    """
+    future = super().add(
         job,
         args=args,
-        role=settings,
+        role=settings if settings is not None else WorkUnitSettings(),
         identity=identity,
     )
+    # `_create_experiment_unit` always creates an `XManagerCloudWorkUnit`.
+    return cast('asyncio.Future[XManagerCloudWorkUnit]', future)
+
+  def add_and_wait(
+      self,
+      job,
+      args=None,
+      *,
+      settings: WorkUnitSettings | None = None,
+      identity: str = '',
+      timeout: float | None = None,
+  ) -> 'XManagerCloudWorkUnit':
+    """Adds a job to the experiment and blocks until its work unit is launched.
+
+    This is the synchronous counterpart of `add()`. It must be called within a
+    `with experiment:` block (or, for `async with experiment:`, from a thread
+    other than the one running the event loop), e.g. to update the work unit
+    after launch:
+
+      with xm_cloud.create_experiment(...) as experiment:
+        wu = experiment.add_and_wait(job)
+        wu.add_urls([xm_cloud.Url(url=..., display_name=...)])
+
+    Exceptions raised while launching the work unit are re-raised by this
+    method and, as for `add()`, also re-raised by the experiment context on
+    exit.
+
+    Args:
+      job: A Job or JobGroup to add.
+      args: Keyword arguments to be passed to the job. See `add()`.
+      settings: The settings of the work unit. See `add()`.
+      identity: Optional unique work unit identifier. See `add()`.
+      timeout: Maximum number of seconds to wait for the launch. Waits
+        indefinitely if None.
+
+    Returns:
+      The launched work unit.
+
+    Raises:
+      RuntimeError: If called outside of the experiment context, or from the
+        thread running the experiment's event loop (e.g. directly inside
+        `async with experiment:`), where blocking would deadlock. Use
+        `await experiment.add(...)` in async code instead.
+      TimeoutError: If the work unit is not launched within `timeout` seconds.
+        The launch itself is not cancelled.
+    """
+    self._check_can_block_on_event_loop()
+    work_unit_future = self.add(job, args, settings=settings, identity=identity)
+
+    async def _await_work_unit() -> 'XManagerCloudWorkUnit':
+      return await work_unit_future
+
+    # Do not cancel on timeout: cancelling would propagate through
+    # `asyncio.wrap_future` and cancel the launch itself.
+    return asyncio.run_coroutine_threadsafe(
+        _await_work_unit(), self._event_loop
+    ).result(timeout=timeout)
+
+  def _check_can_block_on_event_loop(self) -> None:
+    """Raises if the current thread cannot block on the experiment event loop.
+
+    Raises:
+      RuntimeError: If the experiment event loop is not running, or if the
+        current thread is running it.
+    """
+    loop = getattr(self, '_event_loop', None)
+    if loop is None or not loop.is_running():
+      raise RuntimeError(
+          '`add_and_wait()` must be called inside a `with experiment:` block.'
+      )
+    try:
+      running_loop = asyncio.get_running_loop()
+    except RuntimeError:  # No event loop running in the current thread.
+      return
+    if running_loop is loop:
+      raise RuntimeError(
+          '`add_and_wait()` cannot be called from a coroutine running on the'
+          ' experiment event loop, as it would block the loop. Use'
+          ' `await experiment.add(...)` in async code instead.'
+      )
 
   def _list_work_units(
       self,
@@ -838,7 +948,12 @@ def _convert_job_group_to_ess_job_set(
 
 
 class XManagerCloudWorkUnit(xm.WorkUnit):
-  """A work unit running on the XManager on Cloud backend."""
+  """A work unit running on the XManager on Cloud backend.
+
+  Note: `add_tags`, `remove_tags`, `add_urls` and `remove_urls` are client-side
+  read-modify-write operations based on the last known state of the work unit,
+  so they may race with concurrent edits from other clients.
+  """
 
   def __init__(
       self,
@@ -949,6 +1064,26 @@ class XManagerCloudWorkUnit(xm.WorkUnit):
     """Sets the notes of the work unit."""
     self._update_work_unit(notes=notes)
 
+  def _current_tags(self) -> list[str]:
+    """Returns the latest known tags of the work unit.
+
+    Prefers the proto returned by the backend on the last update, falling back
+    to the settings the work unit was created with.
+    """
+    if self._work_unit_proto is not None:
+      return list(self._work_unit_proto.tags)
+    return list(self._settings.tags or [])
+
+  def _current_urls(self) -> list[url_pb2.Url]:
+    """Returns the latest known URLs of the work unit.
+
+    Prefers the proto returned by the backend on the last update, falling back
+    to the settings the work unit was created with.
+    """
+    if self._work_unit_proto is not None:
+      return list(self._work_unit_proto.urls)
+    return list(self._settings.urls or [])
+
   # Methods for updating tags.
 
   def set_tags(self, tags: Sequence[str]) -> None:
@@ -969,14 +1104,14 @@ class XManagerCloudWorkUnit(xm.WorkUnit):
     Args:
       tags: The tags to add to the list of tags for the work unit.
     """
-    existing_tags = self._settings.tags
-    self._update_work_unit(tags=list(itertools.chain(existing_tags, tags)))  # pyrefly: ignore[bad-argument-type]
+    existing_tags = self._current_tags()
+    self._update_work_unit(tags=list(itertools.chain(existing_tags, tags)))
 
   def remove_tags(self, tags_to_remove: Sequence[str]) -> None:
     """Removes specified tags from the work unit, if present."""
-    existing_tags = self._settings.tags
+    existing_tags = self._current_tags()
     self._update_work_unit(
-        tags=[tag for tag in existing_tags if tag not in tags_to_remove],  # pyrefly: ignore[not-iterable]
+        tags=[tag for tag in existing_tags if tag not in tags_to_remove],
     )
 
   # Methods for updating URLs.
@@ -999,14 +1134,14 @@ class XManagerCloudWorkUnit(xm.WorkUnit):
     Args:
       urls: The URLs to add to the list of URLs for the work unit.
     """
-    existing_urls = self._settings.urls
-    self._update_work_unit(urls=list(itertools.chain(existing_urls, urls)))  # pyrefly: ignore[bad-argument-type]
+    existing_urls = self._current_urls()
+    self._update_work_unit(urls=list(itertools.chain(existing_urls, urls)))
 
   def remove_urls(self, urls_to_remove: Sequence[url_pb2.Url]) -> None:
     """Removes URLs from the work unit, if present."""
-    existing_urls = self._settings.urls
+    existing_urls = self._current_urls()
     self._update_work_unit(
-        urls=[url for url in existing_urls if url not in urls_to_remove],  # pyrefly: ignore[not-iterable]
+        urls=[url for url in existing_urls if url not in urls_to_remove],
     )
 
   # Methods related to artifacts.
