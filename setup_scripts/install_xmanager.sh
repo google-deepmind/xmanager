@@ -19,8 +19,10 @@
 sudo apt-get update
 sudo apt-get install -y git
 
-python3 -m pip install --user --upgrade setuptools
-python3 -m pip install --user git+https://github.com/deepmind/xmanager
+# `$PYTHON` is exported by install_python.sh when this is run via setup_all.sh.
+PYTHON="${PYTHON:-python3}"
+"${PYTHON}" -m pip install --user --upgrade setuptools
+"${PYTHON}" -m pip install --user git+https://github.com/google-deepmind/xmanager
 
 if [ -n "${BASH_VERSION}" ]; then
   echo "Adding ~/.local/bin to PATH in ~/.bashrc..."

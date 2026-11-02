@@ -22,6 +22,6 @@ chmod +x *.sh
 ./install_bazel.sh &&
   ./install_docker.sh &&
   ./install_gcloud.sh &&
-  ./install_python.sh &&
+  . ./install_python.sh &&
   . ./install_xmanager.sh &&
   . ./setup_gcp.sh

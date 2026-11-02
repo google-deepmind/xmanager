@@ -1,6 +1,7 @@
 #!/bin/sh
 #
-# Installs Python 3.9.
+# Makes a Python version supported by XManager (3.10+) available as $PYTHON.
+# Must be sourced so that $PYTHON is visible to the other setup scripts.
 
 # Copyright 2021 DeepMind Technologies Limited
 #
@@ -17,10 +18,18 @@
 # limitations under the License.
 
 sudo apt-get update
-sudo apt-get install -y software-properties-common
-sudo add-apt-repository -y ppa:deadsnakes/ppa
-sudo apt-get update
-sudo apt-get install -y python3.9
-sudo update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.9 1
-sudo apt-get install -y python3-pip python3-distutils
-python3 -m pip install --user --upgrade pip
+if python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+  PYTHON=python3
+  sudo apt-get install -y python3-pip
+else
+  # Install alongside, not instead of, the system python3 that apt depends on.
+  sudo apt-get install -y software-properties-common
+  sudo add-apt-repository -y ppa:deadsnakes/ppa
+  sudo apt-get update
+  sudo apt-get install -y python3.11 python3.11-venv
+  PYTHON=python3.11
+  "${PYTHON}" -m ensurepip --user
+fi
+export PYTHON
+
+"${PYTHON}" -m pip install --user --upgrade pip
