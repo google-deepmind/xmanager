@@ -61,6 +61,7 @@ from xmanager.xm.job_blocks import merge_args
 from xmanager.xm.job_blocks import Packageable
 from xmanager.xm.job_blocks import SequentialArgs
 from xmanager.xm.job_blocks import UserArgs
+from xmanager.xm.lineage import LineageParent
 from xmanager.xm.metadata_context import ContextAnnotations
 from xmanager.xm.metadata_context import MetadataContext
 from xmanager.xm.packagables import bazel_binary
