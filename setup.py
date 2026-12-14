@@ -13,7 +13,6 @@
 # limitations under the License.
 """Setup configuration specifying XManager dependencies."""
 
-import os
 from setuptools import find_namespace_packages
 from setuptools import setup
 
@@ -23,12 +22,10 @@ with open('README.md', 'r', encoding='utf-8') as fh:
 _CONSOLE_SCRIPTS = [
     'xmanager = xmanager.cli.cli:entrypoint',
 ]
-if os.path.isdir(os.path.join(os.path.dirname(__file__) or '.', 'xdash')):
-  _CONSOLE_SCRIPTS.append('xdash = xdash.cli:main')
 
 setup(
     name='xmanager',
-    version='0.8.5.post1',
+    version='0.9.0rc1',
     description='A framework for managing machine learning experiments',
     long_description=long_description,
     long_description_content_type='text/markdown',

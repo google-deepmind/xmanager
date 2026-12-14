@@ -130,7 +130,7 @@ class CliLaunchTest(parameterized.TestCase):
         ],
     )
 
-  def test_login_command_dispatches_with_preserved_flags(self) -> None:
+  def test_login_command_delegates_to_xmc_cli(self) -> None:
     raw_argv = [
         'xmanager',
         'login',
@@ -140,26 +140,52 @@ class CliLaunchTest(parameterized.TestCase):
         '--status',
     ]
     mock_module = mock.MagicMock()
-    with mock.patch.object(
-        cli.importlib, 'import_module', return_value=mock_module
-    ) as mock_import:
+    mock_module.main.return_value = 0
+    with (
+        mock.patch.object(
+            cli.importlib, 'import_module', return_value=mock_module
+        ) as mock_import,
+        mock.patch.object(cli.sys, 'exit') as mock_exit,
+    ):
       parsed_argv = cli._parse_flags(raw_argv)
       cli.main(parsed_argv)
 
-    mock_import.assert_called_once_with('xmanager.xm_cloud.cli.login_command')
-    mock_module.login_command.assert_called_once_with(raw_argv)
+    mock_import.assert_called_once_with('xm_cloud.cli.main')
+    mock_module.main.assert_called_once_with(
+        ['login', '--no-browser', '--timeout', '30', '--status']
+    )
+    mock_exit.assert_called_once_with(0)
 
-  def test_logout_command_dispatches_with_preserved_flags(self) -> None:
+  def test_logout_command_delegates_to_xmc_cli(self) -> None:
     raw_argv = ['xmanager', 'logout', '--all']
     mock_module = mock.MagicMock()
-    with mock.patch.object(
-        cli.importlib, 'import_module', return_value=mock_module
-    ) as mock_import:
+    mock_module.main.return_value = 0
+    with (
+        mock.patch.object(
+            cli.importlib, 'import_module', return_value=mock_module
+        ) as mock_import,
+        mock.patch.object(cli.sys, 'exit') as mock_exit,
+    ):
       parsed_argv = cli._parse_flags(raw_argv)
       cli.main(parsed_argv)
 
-    mock_import.assert_called_once_with('xmanager.xm_cloud.cli.login_command')
-    mock_module.logout_command.assert_called_once_with(raw_argv)
+    mock_import.assert_called_once_with('xm_cloud.cli.main')
+    mock_module.main.assert_called_once_with(['logout', '--all'])
+    mock_exit.assert_called_once_with(0)
+
+  def test_login_command_prints_install_hint_when_xmc_missing(self) -> None:
+    raw_argv = ['xmanager', 'login']
+    missing = ModuleNotFoundError('No module named xm_cloud', name='xm_cloud')
+    with (
+        mock.patch.object(
+            cli.importlib, 'import_module', side_effect=missing
+        ),
+        self.assertRaises(SystemExit) as cm,
+    ):
+      parsed_argv = cli._parse_flags(raw_argv)
+      cli.main(parsed_argv)
+
+    self.assertEqual(cm.exception.code, 1)
 
 
 if __name__ == '__main__':

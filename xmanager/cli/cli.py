@@ -158,10 +158,34 @@ def _parse_flags(argv: Sequence[str]) -> list[str]:
   return flags.FLAGS(argv, known_only=True)
 
 
+def _run_xmc_cli_subcommand(subcommand: str, args: Sequence[str]) -> None:
+  """Delegates `xmanager login`/`logout` to `xmanager-cloud`'s `xmc` CLI."""
+  try:
+    xmc_main = importlib.import_module('xm_cloud.cli.main')
+  except ModuleNotFoundError as exc:
+    if exc.name in ('xm_cloud', 'xm_cloud.cli', 'xm_cloud.cli.main'):
+      print(
+          f'`xmanager {subcommand}` moved to the `xmanager-cloud` package in '
+          'xmanager 0.9.0.\n'
+          'Install it with: pip install xmanager-cloud\n'
+          f'Then run: xmc {subcommand}',
+          file=sys.stderr,
+      )
+      sys.exit(1)
+      return
+    raise
+  print(
+      f'WARNING: `xmanager {subcommand}` is deprecated; use '
+      f'`xmc {subcommand}` instead.',
+      file=sys.stderr,
+  )
+  sys.exit(xmc_main.main([subcommand, *args]))
+
+
 def main(argv):
   if len(argv) < 2:
     raise app.UsageError(
-        'Please specify a command. See `xmc help` for more details.'
+        'Please specify a command. See `xmanager help` for more details.'
     )
   match argv[1]:
     case 'help':
@@ -171,15 +195,9 @@ def main(argv):
     case 'cluster':
       _cluster_command(argv)
     case 'login':
-      # Lazy-import (like `_cluster_command`) so `login`/`logout` remain outside
-      # the `xmc` strip block without eager startup imports.
-      importlib.import_module(
-          'xmanager.xm_cloud.cli.login_command'
-      ).login_command(argv)
+      _run_xmc_cli_subcommand('login', argv[2:])
     case 'logout':
-      importlib.import_module(
-          'xmanager.xm_cloud.cli.login_command'
-      ).logout_command(argv)
+      _run_xmc_cli_subcommand('logout', argv[2:])
     case _:
       raise app.UsageError(f'Command `{argv[1]}` is not a supported command')
 

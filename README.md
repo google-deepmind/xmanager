@@ -1,10 +1,26 @@
 # XManager: A framework for managing machine learning experiments 🧑‍🔬
 
 <!-- Note that links in README.md have to be absolute as it also lands on PyPI. -->
-NOTE: If you are looking for the private preview of XManager on Cloud (XMC),
-reach out to your GCP account team or xmanager_cloud@google.com. This repository
-only contains the client code, and not the server/UI code required for full
-integration.
+> **Migrating XManager on Cloud (`xm_cloud` / `xmanager_cloud` / `xdash`)**
+> **from `0.8.x` → `0.9.0`:**
+> Starting in `xmanager 0.9.0`, the XManager on Cloud client (`xm_cloud`,
+> `xmanager_cloud` protos, `xdash`, and the `xmc` CLI) moved to the standalone
+> [`xmanager-cloud`](https://github.com/google/xmc/tree/main/sdks/python/xmanager-cloud)
+> package.
+>
+> - **Fresh install:** `pip install xmanager-cloud`
+> - **Upgrading an existing `xmanager < 0.9.0` virtualenv:**
+>   ```bash
+>   pip install -U "xmanager>=0.9.0"
+>   pip install --force-reinstall --no-deps xmanager-cloud
+>   ```
+> - **Code & CLI migration:** Replace `from xmanager import xm_cloud` with
+>   `import xm_cloud`, and `xmanager login` / `xmanager logout` with
+>   `xmc login` / `xmc logout`. (`from xmanager import xm_cloud` remains as a
+>   deprecated compatibility shim while `xmanager-cloud` is installed.)
+>
+> For XManager on Cloud server/UI setup, see
+> [google/xmc](https://github.com/google/xmc).
 
 XManager is a platform for packaging, running and keeping track of machine
 learning experiments. It currently enables one to launch experiments locally or

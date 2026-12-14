@@ -11,8 +11,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Builds the XManager PyPI sdist and wheel packages, including fetching and compiling
-# XManager Cloud (XMC) protos and Python clients.
+# Builds the XManager PyPI sdist and wheel packages.
 
 set -e
 
@@ -27,15 +26,7 @@ VENV_DIR="/tmp/xm_build_venv"
 
 cleanup() {
   echo "Cleaning up temporary build artifacts..."
-  rm -rf "${SOURCE_ROOT_DIR}/xmc_repo" \
-         "${SOURCE_ROOT_DIR}/third_party" \
-         "${SOURCE_ROOT_DIR}/xmanager_cloud/__init__.py" \
-         "${SOURCE_ROOT_DIR}/xmanager_cloud/xid_service" \
-         "${SOURCE_ROOT_DIR}/xmanager_cloud/dashboard_service" \
-         "${SOURCE_ROOT_DIR}/xmanager_cloud/experiment_state_server/__init__.py" \
-         "${SOURCE_ROOT_DIR}/xmanager_cloud/experiment_state_server/proto" \
-         "${SOURCE_ROOT_DIR}/xdash" \
-         "${SOURCE_ROOT_DIR}/build" \
+  rm -rf "${SOURCE_ROOT_DIR}/build" \
          "${SOURCE_ROOT_DIR}/xmanager.egg-info" \
          "${VENV_DIR}"
 }
@@ -46,25 +37,8 @@ rm -rf "${VENV_DIR}"
 $PYTHON_CMD -m venv "${VENV_DIR}"
 source "${VENV_DIR}/bin/activate"
 
-echo "Installing packaging and proto compilation dependencies..."
-pip install --upgrade pip build twine grpcio "grpcio-tools<1.80" "protobuf<7" google-auth googleapis-common-protos requests
-
-# Clone xmc repository to include proto files and python client logic.
-# By default, this fetches the latest tag, or you can specify a tag (e.g. RELEASE_TAG=0.1.0).
-RELEASE_TAG=${RELEASE_TAG:-$(git ls-remote --tags --sort=-v:refname https://github.com/google/xmc.git | grep -o 'refs/tags/[^^{}]*' | head -n 1 | sed 's#refs/tags/##')}
-echo "Cloning xmc tag: ${RELEASE_TAG}"
-rm -rf xmc_repo
-git clone --depth 1 --branch "${RELEASE_TAG}" https://github.com/google/xmc.git xmc_repo
-
-echo "Preparing and compiling xmanager_cloud protos via install_xmanager_cloud.sh..."
-bash ./setup_scripts/install_xmanager_cloud.sh \
-  --xmanager-dir "${SOURCE_ROOT_DIR}" \
-  --xmc-dir "${SOURCE_ROOT_DIR}/xmc_repo" \
-  --venv "${VENV_DIR}" \
-  --prepare-only
-
-echo "Cleaning up temporary clone directories before build..."
-rm -rf xmc_repo third_party
+echo "Installing packaging dependencies..."
+pip install --upgrade pip build twine
 
 echo "Building sdist and wheel packages..."
 python3 -m build
