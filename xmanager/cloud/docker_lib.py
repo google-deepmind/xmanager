@@ -262,12 +262,13 @@ def _build_image_with_python_client(
     tag = 'latest'
   try:
     # The `tag=` arg refers to the full repository:tag image name.
-    _, logs = client.images.build(
+    image, logs = client.images.build(
         path=path, tag=f'{repository}:{tag}', dockerfile=dockerfile
     )
-    client.images.build(
-        path=path, tag=f'{repository}:latest', dockerfile=dockerfile
-    )
+    # Match the two tags from buildx without resending the build context or
+    # allowing a second build to produce a different image for latest.
+    if tag != 'latest' and not image.tag(repository, tag='latest'):
+      raise RuntimeError(f'Failed to tag {image_tag} as {repository}:latest')
   except docker.errors.BuildError as error:
     for log in error.build_log:
       print(log.get('stream', ''), end='', file=sys.stderr)

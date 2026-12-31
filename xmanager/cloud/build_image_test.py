@@ -193,6 +193,45 @@ class BuildImageTest(absltest.TestCase):
       self.assertNotIn('--progress', command)
       self.assertNotIn('--no-cache', command)
 
+  def test_python_build_tags_the_same_image_as_latest(self):
+    client = mock.MagicMock()
+    image = mock.MagicMock()
+    client.images.build.return_value = image, [{'stream': 'built'}]
+    docker_lib._build_image_with_python_client(
+        client, '/context', 'localhost:5000/team/train:run-42', 'Dockerfile'
+    )
+    client.images.build.assert_called_once_with(
+        path='/context',
+        tag='localhost:5000/team/train:run-42',
+        dockerfile='Dockerfile',
+    )
+    image.tag.assert_called_once_with('localhost:5000/team/train', tag='latest')
+
+  def test_python_build_needs_no_second_tag_for_latest(self):
+    for name in ('team/train', 'team/train:latest'):
+      with self.subTest(name=name):
+        client = mock.MagicMock()
+        image = mock.MagicMock()
+        client.images.build.return_value = image, []
+        docker_lib._build_image_with_python_client(
+            client, '/context', name, 'Dockerfile'
+        )
+        client.images.build.assert_called_once_with(
+            path='/context', tag='team/train:latest', dockerfile='Dockerfile'
+        )
+        image.tag.assert_not_called()
+
+  def test_python_build_reports_unsuccessful_tag(self):
+    client = mock.MagicMock()
+    image = mock.MagicMock()
+    image.tag.return_value = False
+    client.images.build.return_value = image, []
+    with self.assertRaisesRegex(RuntimeError, 'team/train:latest'):
+      docker_lib._build_image_with_python_client(
+          client, '/context', 'team/train:v1', 'Dockerfile'
+      )
+    client.images.build.assert_called_once()
+
   def test_push_docker_image_cold_push_extracts_digest_from_stream(self):
     mock_client = mock.MagicMock()
     mock_image = mock.MagicMock()
