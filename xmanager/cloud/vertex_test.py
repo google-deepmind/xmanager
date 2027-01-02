@@ -229,6 +229,53 @@ class VertexTest(parameterized.TestCase):
         },
     )
 
+  @parameterized.product(
+      device=[('tpu_v5e', 'ct5lp-hightpu'), ('tpu_v6e', 'ct6e-standard')],
+      layout=[
+          (1, '1x1', '1t'),
+          (4, '2x2', '4t'),
+          (8, '2x4', '8t'),
+          (16, '4x4', '4t'),
+          (32, '4x8', '4t'),
+          (64, '8x8', '4t'),
+          (128, '8x16', '4t'),
+          (256, '16x16', '4t'),
+      ],
+  )
+  def test_tpu_vm_machine_spec(self, device, layout):
+    accelerator, prefix = device
+    chips, topology, suffix = layout
+    for request in (chips, topology):
+      with self.subTest(request=request):
+        requirements = xm.JobRequirements(**{accelerator: request})
+        job = xm.Job(
+            executable=local_executables.GoogleContainerRegistryImage('name', ''),
+            executor=local_executors.Vertex(requirements=requirements),
+        )
+        spec = vertex.get_machine_spec(job)
+        self.assertEqual(
+            spec,
+            {'machine_type': f'{prefix}-{suffix}', 'tpu_topology': topology},
+        )
+        pool = aip_v1.WorkerPoolSpec(
+            machine_spec=spec, replica_count=requirements.replicas
+        )
+        self.assertEqual(pool.machine_spec.tpu_topology, topology)
+        self.assertEqual(pool.replica_count, 1)
+
+  @parameterized.parameters(
+      (2, 1), ('1x4', 1), ('4x4_twisted', 1), ('4x4', 2)
+  )
+  def test_invalid_tpu_vm_layout(self, request, replicas):
+    job = xm.Job(
+        executable=local_executables.GoogleContainerRegistryImage('name', ''),
+        executor=local_executors.Vertex(
+            requirements=xm.JobRequirements(tpu_v5e=request, replicas=replicas)
+        ),
+    )
+    with self.assertRaisesRegex(ValueError, 'topology|replicas'):
+      vertex.get_machine_spec(job)
+
   def test_cpu_ram_to_machine_type_exact(self):
     self.assertEqual(
         'n1-standard-16', vertex.cpu_ram_to_machine_type(16, 60 * xm.GiB)

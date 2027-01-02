@@ -80,6 +80,26 @@ _CLOUD_TPU_ACCELERATOR_TYPES = {
     xm.ResourceType.TPU_V3: 'TPU_V3',
 }
 
+_TPU_VM_MACHINE_FAMILIES = {
+    xm.ResourceType.TPU_V5E: 'ct5lp-hightpu',
+    xm.ResourceType.TPU_V6E: 'ct6e-standard',
+}
+
+# Vertex AI maps a slice to one replica, even for multi-host topologies.
+# For 2x4, prefer a single 8-chip VM over two 4-chip VMs.
+# https://cloud.google.com/vertex-ai/docs/training/configure-compute
+_TPU_VM_LAYOUTS = {
+    # Chips in the slice: (topology, chips per VM).
+    1: ('1x1', 1),
+    4: ('2x2', 4),
+    8: ('2x4', 8),
+    16: ('4x4', 4),
+    32: ('4x8', 4),
+    64: ('8x8', 4),
+    128: ('8x16', 4),
+    256: ('16x16', 4),
+}
+
 _TESLA_GPU_TYPES = frozenset({
     xm.ResourceType.P4,
     xm.ResourceType.T4,
@@ -341,6 +361,25 @@ def get_machine_spec(job: xm.Job) -> Dict[str, Any]:
     accelerator_type = None
     if resource in xm.GpuType:
       accelerator_type = aip_v1_gpu_accelerator_type_str(resource)
+    elif resource in _TPU_VM_MACHINE_FAMILIES:
+      if requirements.replicas != 1:
+        raise ValueError(f'{resource.name} requires replicas=1 on Vertex AI.')
+      topology = requirements.topology
+      assert topology is not None
+      layout = _TPU_VM_LAYOUTS.get(topology.chip_count)
+      if layout is None or topology.name not in (
+          str(topology.chip_count),
+          layout[0],
+      ):
+        raise ValueError(
+            f'Unsupported Vertex AI topology {topology.name} for {resource.name}.'
+        )
+      shape, chips_per_vm = layout
+      family = _TPU_VM_MACHINE_FAMILIES[resource]
+      return {
+          'machine_type': f'{family}-{chips_per_vm}t',
+          'tpu_topology': shape,
+      }
     elif resource in xm.TpuType:
       accelerator_type = _CLOUD_TPU_ACCELERATOR_TYPES[resource]
     if accelerator_type:
