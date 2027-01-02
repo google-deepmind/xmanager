@@ -59,6 +59,14 @@ As of June 2021, the currently supported accelerator types are:
 * `A100`
 * `TPU_V2`
 * `TPU_V3`
+* `TPU_V5E`
+* `TPU_V6E`
+
+For v5e and v6e, specify a chip count or a
+[Vertex AI topology](https://cloud.google.com/vertex-ai/docs/training/configure-compute).
+For example, `xm.JobRequirements(tpu_v5e=8)` selects a single 8-chip VM
+(`2x4`). `xm.JobRequirements(tpu_v6e='4x4')` selects a 16-chip slice across
+four VMs. Leave `replicas` at 1 for both single-host and multi-host slices.
 
 ### Vertex AI Specification
 
